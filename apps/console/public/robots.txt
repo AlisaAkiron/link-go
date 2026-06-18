@@ -1,0 +1,10 @@
+# https://www.robotstxt.org/robotstxt.html
+#
+# Block the admin app from crawlers. The landing page (/) stays crawlable.
+# Short-link redirect pages (/$slug) are kept out of search indexes via an
+# `X-Robots-Tag: noindex` header on their 302 response (see src/routes/$slug.tsx)
+# — the indexing-level control that works on every crawler, unlike a robots.txt
+# Disallow (which can't isolate root-level slugs from "/" and only blocks
+# crawling, not indexing).
+User-agent: *
+Disallow: /

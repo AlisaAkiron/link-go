@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "link-go-redirect",
+  "compatibility_date": "2025-09-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/index.ts",
+  "preview_urls": false,
+  "routes": [{ "pattern": "alink.moe", "custom_domain": true }],
+  "vars": { "APP_HOST": "alink.moe" },
+  "d1_databases": [
+    {
+      "binding": "link_go_db",
+      "database_name": "link-go-db",
+      "database_id": "bc79bee3-562d-448d-90f1-28973eb9c31e",
+    },
+  ],
+  // KV id is filled at deploy time — same namespace the console worker binds.
+  "kv_namespaces": [{ "binding": "LINK_CACHE", "id": "609bfe1cc3c44da1a20be3ded2aa310c" }],
+  "analytics_engine_datasets": [{ "binding": "ANALYTICS", "dataset": "link_clicks" }],
+  // Bundle the landing page and favicon as Text modules so they can be imported
+  // as strings and served by Hono. `fallthrough` keeps the default JS rules.
+  "rules": [{ "type": "Text", "globs": ["**/*.html", "**/*.svg"], "fallthrough": true }],
+}

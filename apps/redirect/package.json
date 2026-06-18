@@ -1,0 +1,22 @@
+{
+  "name": "@link-go/redirect",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "wrangler deploy --dry-run --outdir dist",
+    "cf-typegen": "wrangler types",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev --persist-to ../../.wrangler/state --port 3001",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@link-go/core": "workspace:*",
+    "hono": "^4.9.0"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8",
+    "wrangler": "^4.101.0"
+  }
+}

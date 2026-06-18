@@ -1,0 +1,78 @@
+name: Deploy to Cloudflare
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Both workers share one D1 + one KV namespace — never let two deploys race.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    name: Build & Deploy
+    permissions:
+      contents: read
+      deployments: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm -r exec tsc --noEmit
+
+      - name: Test
+        run: pnpm -r test
+
+      # Build every workspace first, so a broken build fails the run BEFORE any
+      # worker is deployed (avoids a half-deployed state across the two workers).
+      # This also produces apps/console/dist that the console deploy step ships.
+      - name: Build
+        run: pnpm build
+
+      # Deploy credentials below come from repo secrets:
+      #   CLOUDFLARE_API_TOKEN  — a *deploy* token (Workers Scripts: Edit + the account).
+      #   CLOUDFLARE_ACCOUNT_ID — the Cloudflare account id.
+      # NOTE: this deploy token is DISTINCT from the console Worker's runtime
+      # secret of the same name (Account Analytics: Read, for AE SQL reads),
+      # which is set separately via `wrangler secret put` per docs/deployment.md.
+      # D1 migrations are NOT run here — apply them with `pnpm db:migrate:remote`.
+      - name: Deploy redirect worker (alink.moe)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: pnpm
+          workingDirectory: apps/redirect
+          command: deploy
+
+      - name: Deploy console worker (console.alink.moe)
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: pnpm
+          workingDirectory: apps/console
+          command: deploy

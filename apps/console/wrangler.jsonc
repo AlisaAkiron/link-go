@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "link-go-console",
+  "compatibility_date": "2025-09-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/server.ts",
+  "preview_urls": false,
+  "routes": [{ "pattern": "console.alink.moe", "custom_domain": true }],
+  "vars": {
+    "CF_ACCESS_TEAM_DOMAIN": "https://alisalab.cloudflareaccess.com",
+    "CF_ACCESS_AUD": "69e1571d1e9f64e85a272bc15a702445c61c900509db0b2ddb376062ebce8fbd",
+    "CLOUDFLARE_ACCOUNT_ID": "c867844ca0d13793157115d76b79c4a5",
+    "APP_HOST": "alink.moe",
+  },
+  "d1_databases": [
+    {
+      "binding": "link_go_db",
+      "database_name": "link-go-db",
+      "database_id": "bc79bee3-562d-448d-90f1-28973eb9c31e",
+      "migrations_dir": "../../packages/core/migrations",
+    },
+  ],
+  "kv_namespaces": [{ "binding": "LINK_CACHE", "id": "609bfe1cc3c44da1a20be3ded2aa310c" }],
+}
