@@ -14,11 +14,11 @@
     "test": "pnpm -r test"
   },
   "devDependencies": {
-    "@types/node": "^25.9.2",
+    "@types/node": "^26.0.0",
     "drizzle-kit": "^0.31.10",
-    "oxfmt": "^0.55.0",
-    "oxlint": "^1.70.0",
-    "wrangler": "^4.101.0"
+    "oxfmt": "^0.56.0",
+    "oxlint": "^1.71.0",
+    "wrangler": "^4.104.0"
   },
   "engines": {
     "node": ">=26"
