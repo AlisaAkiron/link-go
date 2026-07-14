@@ -1,75 +1,64 @@
-// src/routes/links.$id.tsx
 import { type TopRow } from '@link-go/core'
+import { Alert, Anchor, Card, Group, SimpleGrid, Stack, Table, Text, Title } from '@mantine/core'
 import { createFileRoute, notFound } from '@tanstack/react-router'
-import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '#/components/ui/table'
+import { CircleAlert, ExternalLink } from 'lucide-react'
+import { ClicksChart } from '#/components/clicks-chart'
 import { linkAnalytics } from '#/server/analytics'
 import { getLink } from '#/server/links'
 
 export const Route = createFileRoute('/links/$id')({
+  // loader before head so head() receives a correctly-typed loaderData.
   loader: async ({ params }) => {
     const link = await getLink({ data: { id: params.id } })
     if (!link) {
       throw notFound()
     }
-    // Fail SOFT on analytics (AE token/provisioning), same rationale as the dashboard.
-    let analytics: {
-      total: number
-      series: { bucket: number; count: number }[]
-      referrers: TopRow[]
-      countries: TopRow[]
-      devices: TopRow[]
-    } = { total: 0, series: [], referrers: [], countries: [], devices: [] }
-    try {
-      analytics = await linkAnalytics({ data: { slug: link.slug } })
-    } catch (error) {
-      // eslint-disable-next-line no-console -- deliberate fail-soft diagnostic for unavailable analytics
-      console.error('linkAnalytics failed (analytics unavailable, showing empty):', error)
-    }
+    // linkAnalytics owns its own availability + fail-soft handling.
+    const analytics = await linkAnalytics({ data: { slug: link.slug } })
     return { link, analytics }
   },
+  head: ({ loaderData }) => ({
+    meta: [{ title: `${loaderData ? `/${loaderData.link.slug}` : 'Link'} — Link GO Admin` }],
+  }),
   component: LinkAnalyticsPage,
 })
 
 function TopTable({ title, rows }: { title: string; rows: TopRow[] }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Source</TableHead>
-              <TableHead className="text-right">Clicks</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={2} className="text-center text-muted-foreground">
+    <Card withBorder radius="md" padding="md">
+      <Title order={2} size="h5" mb="sm">
+        {title}
+      </Title>
+      <Table>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Source</Table.Th>
+            <Table.Th className="num">Clicks</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {rows.length === 0 ? (
+            <Table.Tr>
+              <Table.Td colSpan={2}>
+                <Text c="dimmed" ta="center" py="xs">
                   No data
-                </TableCell>
-              </TableRow>
-            ) : (
-              rows.map((r) => (
-                <TableRow key={r.label}>
-                  <TableCell className="max-w-[24ch] truncate">{r.label}</TableCell>
-                  <TableCell className="text-right">{r.count}</TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
+                </Text>
+              </Table.Td>
+            </Table.Tr>
+          ) : (
+            rows.map((r) => (
+              <Table.Tr key={r.label}>
+                <Table.Td>
+                  <Text component="span" display="block" maw={220} truncate title={r.label}>
+                    {r.label}
+                  </Text>
+                </Table.Td>
+                <Table.Td className="num">{r.count}</Table.Td>
+              </Table.Tr>
+            ))
+          )}
+        </Table.Tbody>
+      </Table>
     </Card>
   )
 }
@@ -77,30 +66,52 @@ function TopTable({ title, rows }: { title: string; rows: TopRow[] }) {
 function LinkAnalyticsPage() {
   const { link, analytics } = Route.useLoaderData()
   return (
-    <div className="space-y-6">
+    <Stack gap="lg">
       <div>
-        <h1 className="text-2xl font-semibold">/{link.slug}</h1>
-        <a href={link.url} className="text-sm text-muted-foreground hover:underline">
-          {link.url}
-        </a>
+        <Title order={1} size="h2">
+          /{link.slug}
+        </Title>
+        <Anchor
+          href={link.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          size="sm"
+          c="dimmed"
+          style={{ wordBreak: 'break-all' }}
+        >
+          <Group component="span" gap={4} wrap="nowrap" display="inline-flex">
+            {link.url}
+            <ExternalLink size={13} aria-hidden style={{ flexShrink: 0 }} />
+          </Group>
+        </Anchor>
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Clicks (30d)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-3xl font-semibold">{analytics.total}</p>
-          </CardContent>
-        </Card>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
+
+      {!analytics.available && (
+        <Alert
+          variant="light"
+          color="yellow"
+          icon={<CircleAlert size={18} aria-hidden />}
+          title="Analytics unavailable"
+        >
+          Click data is hidden — the Analytics Engine SQL API is not configured or unreachable.
+        </Alert>
+      )}
+
+      <Card withBorder radius="md" padding="md">
+        <Title order={2} size="h5" c="dimmed" fw={500}>
+          Clicks (30d)
+        </Title>
+        <Text fz={30} fw={600} mb={analytics.available ? 'md' : 0}>
+          {analytics.available ? analytics.total : '—'}
+        </Text>
+        {analytics.available && <ClicksChart series={analytics.series} days={30} />}
+      </Card>
+
+      <SimpleGrid cols={{ base: 1, lg: 3 }}>
         <TopTable title="Top referrers" rows={analytics.referrers} />
         <TopTable title="Top countries" rows={analytics.countries} />
         <TopTable title="Devices" rows={analytics.devices} />
-      </div>
-    </div>
+      </SimpleGrid>
+    </Stack>
   )
 }

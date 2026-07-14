@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm'
+import { desc, eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import {
   encodeCache,
@@ -31,23 +31,36 @@ function toCached(row: typeof schema.links.$inferSelect): CachedLink {
   }
 }
 
+// Offload a cache-population write. With a waitUntil (Workers execution ctx)
+// the write happens after the response is sent; without one it is awaited.
+type WaitUntil = (promise: Promise<unknown>) => void
+
 // KV-cached slug lookup: hit -> CachedLink; known-miss / not-found -> null.
+// Pass waitUntil from the Worker so KV writes don't block the redirect response.
 export async function resolveSlug(
   db: Db,
   kv: KVNamespace,
   slug: string,
+  waitUntil?: WaitUntil,
 ): Promise<CachedLink | null> {
+  const persist = (promise: Promise<unknown>) => {
+    if (waitUntil) {
+      waitUntil(promise)
+    } else {
+      return promise
+    }
+  }
   const cached = decodeCache(await kv.get(slug))
   if (cached !== undefined) {
     return cached
   }
   const [row] = await db.select().from(schema.links).where(eq(schema.links.slug, slug)).limit(1)
   if (!row) {
-    await kv.put(slug, MISS_SENTINEL, { expirationTtl: NEGATIVE_TTL })
+    await persist(kv.put(slug, MISS_SENTINEL, { expirationTtl: NEGATIVE_TTL }))
     return null
   }
   const link = toCached(row)
-  await kv.put(slug, encodeCache(link), { expirationTtl: POSITIVE_TTL })
+  await persist(kv.put(slug, encodeCache(link), { expirationTtl: POSITIVE_TTL }))
   return link
 }
 
@@ -108,23 +121,76 @@ export function listLinks(db: Db, page = 1, size = 20) {
     .limit(size)
 }
 
+export async function countLinks(db: Db): Promise<number> {
+  const [row] = await db.select({ count: sql<number>`count(*)` }).from(schema.links)
+  return Number(row?.count ?? 0)
+}
+
+// SQLite/D1 surfaces a unique-index conflict with this message.
+function isUniqueViolation(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /UNIQUE constraint failed|SQLITE_CONSTRAINT/i.test(message)
+}
+
+function insertValues(data: LinkInput, slug: string) {
+  return {
+    slug,
+    url: data.url,
+    comment: data.comment || null,
+    expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+    utm_source: data.utm_source || null,
+    utm_medium: data.utm_medium || null,
+    utm_campaign: data.utm_campaign || null,
+    utm_term: data.utm_term || null,
+    utm_content: data.utm_content || null,
+  }
+}
+
 export async function createLink(db: Db, data: LinkInput) {
-  const slug = await uniqueSlug(db, data.slug)
-  const [row] = await db
-    .insert(schema.links)
-    .values({
-      slug,
-      url: data.url,
-      comment: data.comment || null,
-      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
-      utm_source: data.utm_source || null,
-      utm_medium: data.utm_medium || null,
-      utm_campaign: data.utm_campaign || null,
-      utm_term: data.utm_term || null,
-      utm_content: data.utm_content || null,
-    })
-    .returning()
-  return row
+  // The DB UNIQUE index on slug is the authority — we insert and handle a
+  // conflict, rather than SELECT-then-INSERT (which races two concurrent
+  // creates of the same slug into a raw 500).
+  if (data.slug) {
+    if (isReservedSlug(data.slug)) {
+      throw new Error('That slug is reserved')
+    }
+    if (!isValidSlug(data.slug)) {
+      throw new Error('Invalid slug')
+    }
+    try {
+      const [row] = await db.insert(schema.links).values(insertValues(data, data.slug)).returning()
+      return row
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new Error('Slug already taken', { cause: error })
+      }
+      throw error
+    }
+  }
+  // Auto-generate: retry on the rare random collision.
+  for (let i = 0; i < 5; i++) {
+    try {
+      const [row] = await db
+        .insert(schema.links)
+        .values(insertValues(data, generateSlug()))
+        .returning()
+      return row
+    } catch (error) {
+      if (!isUniqueViolation(error)) {
+        throw error
+      }
+      // collision — try another generated slug
+    }
+  }
+  throw new Error('Could not generate a unique slug')
+}
+
+// Omitted (undefined) -> keep current; explicit null -> clear; number -> set.
+function resolveExpiresAt(input: number | null | undefined, current: Date | null): Date | null {
+  if (input === undefined) {
+    return current
+  }
+  return input === null ? null : new Date(input)
 }
 
 // Returns { row, stale } where stale is the slug(s) the caller must purge from KV.
@@ -141,23 +207,35 @@ export async function updateLink(db: Db, data: LinkInput & { id: string; enabled
   if (data.slug && data.slug !== current.slug) {
     slug = await uniqueSlug(db, data.slug)
   }
-  const [row] = await db
-    .update(schema.links)
-    .set({
-      slug,
-      url: data.url,
-      comment: data.comment || null,
-      enabled: data.enabled ?? current.enabled,
-      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
-      utm_source: data.utm_source || null,
-      utm_medium: data.utm_medium || null,
-      utm_campaign: data.utm_campaign || null,
-      utm_term: data.utm_term || null,
-      utm_content: data.utm_content || null,
-      updatedAt: new Date(),
-    })
-    .where(eq(schema.links.id, data.id))
-    .returning()
+  let row
+  try {
+    ;[row] = await db
+      .update(schema.links)
+      .set({
+        slug,
+        url: data.url,
+        comment: data.comment || null,
+        enabled: data.enabled ?? current.enabled,
+        // Omitted (undefined) -> preserve; explicit null -> clear; number -> set.
+        // A truthy check here would silently wipe expiry on every edit that
+        // doesn't resend the field (the console form never does).
+        expiresAt: resolveExpiresAt(data.expiresAt, current.expiresAt),
+        utm_source: data.utm_source || null,
+        utm_medium: data.utm_medium || null,
+        utm_campaign: data.utm_campaign || null,
+        utm_term: data.utm_term || null,
+        utm_content: data.utm_content || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.links.id, data.id))
+      .returning()
+  } catch (error) {
+    // Belt-and-braces for the check-then-write race on a slug change.
+    if (isUniqueViolation(error)) {
+      throw new Error('Slug already taken', { cause: error })
+    }
+    throw error
+  }
   const stale = slug !== current.slug ? [current.slug, slug] : [current.slug]
   return { row, stale }
 }

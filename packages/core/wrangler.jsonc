@@ -3,6 +3,6 @@
   // No deployable Worker — this minimal config only drives `wrangler types`
   // so the shared library gets runtime types matching the apps.
   "name": "link-go-core-types",
-  "compatibility_date": "2025-09-02",
+  "compatibility_date": "2026-06-16",
   "compatibility_flags": ["nodejs_compat"],
 }

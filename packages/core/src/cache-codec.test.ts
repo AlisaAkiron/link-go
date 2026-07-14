@@ -17,6 +17,11 @@ describe('cache-codec', () => {
     expect(decodeCache(MISS_SENTINEL)).toBeNull()
     expect(decodeCache(null)).toBeUndefined()
   })
+  it('treats a corrupt cached value as a miss (undefined), never throws', () => {
+    // Falls through to a D1 re-fetch instead of 500ing the redirect path.
+    expect(decodeCache('{not valid json')).toBeUndefined()
+    expect(decodeCache('�')).toBeUndefined()
+  })
   it('activeFromCache respects enabled + expiry', () => {
     const now = new Date(1_000_000)
     expect(activeFromCache(base, now)).toBe(true)

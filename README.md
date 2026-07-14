@@ -25,25 +25,25 @@ Analytics Engine query/datapoint helpers. The two apps import it via
 
 Both workers bind the **same** resources:
 
-| Binding      | Resource                         | Used by            |
-| ------------ | -------------------------------- | ------------------ |
-| `link_go_db` | D1 database `link-go-db`         | redirect + console |
-| `LINK_CACHE` | KV namespace                     | redirect + console |
-| `ANALYTICS`  | Analytics Engine `link_clicks`   | redirect (write)   |
+| Binding      | Resource                       | Used by            |
+| ------------ | ------------------------------ | ------------------ |
+| `link_go_db` | D1 database `link-go-db`       | redirect + console |
+| `LINK_CACHE` | KV namespace                   | redirect + console |
+| `ANALYTICS`  | Analytics Engine `link_clicks` | redirect (write)   |
 
 The console reads click analytics over the Analytics Engine **SQL API** (HTTP),
 so it needs an API token rather than the `ANALYTICS` binding.
 
 ## Stack
 
-| Layer            | Technology                                                  |
+| Layer            | Technology                                                 |
 | ---------------- | ---------------------------------------------------------- |
 | Redirect worker  | Hono                                                       |
 | Console worker   | TanStack Start (React 19) + TanStack Router / Form / Table |
 | ORM              | Drizzle ORM (`drizzle-orm/d1`)                             |
 | ID generation    | `uuidv7` (UUIDv7 text primary keys)                        |
 | JWT verification | `jose` (Cloudflare Access)                                 |
-| Cloudflare       | D1, KV, Analytics Engine, Workers custom domains          |
+| Cloudflare       | D1, KV, Analytics Engine, Workers custom domains           |
 | UI               | `@base-ui/react` + shadcn-style components, lucide, sonner |
 | Styling          | Tailwind v4                                                |
 | Tooling          | oxlint / oxfmt, Vitest, Wrangler                           |

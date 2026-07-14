@@ -3,9 +3,10 @@ import {
   buildClickDataPoint,
   buildRedirectUrl,
   getDb,
+  isValidSlug,
   resolveSlug,
 } from '@link-go/core'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import LANDING_HTML from './landing.html'
 import LOGO_SVG from './logo.svg'
 
@@ -30,9 +31,37 @@ app.get('/logo.svg', (c) =>
 app.get('/favicon.ico', (c) => c.redirect('/logo.svg', 301))
 app.get('/robots.txt', (c) => c.text('User-agent: *\nDisallow: /\n'))
 
+// c.executionCtx is a getter that throws when absent (e.g. unit tests); return
+// undefined so resolveSlug awaits the KV write inline instead of deferring it.
+function waitUntilOf(
+  c: Context<{ Bindings: Bindings }>,
+): ((promise: Promise<unknown>) => void) | undefined {
+  try {
+    const ctx = c.executionCtx
+    return (promise) => ctx.waitUntil(promise)
+  } catch {
+    return undefined
+  }
+}
+
 app.get('/:slug', async (c) => {
   const { slug } = c.req.param()
-  const link = await resolveSlug(getDb(c.env.link_go_db), c.env.LINK_CACHE, slug)
+  // Reject anything outside the slug charset BEFORE any binding call. A slug is
+  // ≤64 chars, so this also keeps the value under KV's 512-byte key limit
+  // (an oversized key would otherwise throw and 500 the public path).
+  if (!isValidSlug(slug)) {
+    return c.text('Not found', 404)
+  }
+  // A transient D1 error (or any lookup failure) must 404, never 500 — the
+  // link is simply unresolvable right now. KV writes are deferred via waitUntil.
+  let link: Awaited<ReturnType<typeof resolveSlug>> = null
+  try {
+    link = await resolveSlug(getDb(c.env.link_go_db), c.env.LINK_CACHE, slug, waitUntilOf(c))
+  } catch (error) {
+    // eslint-disable-next-line no-console -- deliberate fail-soft diagnostic (captured by observability)
+    console.error('resolveSlug failed for', slug, error)
+    return c.text('Not found', 404)
+  }
   if (!link || !activeFromCache(link, new Date())) {
     return c.text('Not found', 404)
   }
@@ -44,11 +73,28 @@ app.get('/:slug', async (c) => {
   } catch {
     // ignore — analytics must never break the redirect path
   }
-  const location = buildRedirectUrl(link.url, link, c.env.APP_HOST)
-  return new Response(null, {
-    status: 302,
-    headers: { Location: location, 'X-Robots-Tag': 'noindex' },
-  })
+  // A malformed stored URL would make new URL() throw; treat as a broken link
+  // (404) rather than a 500. Server-side validation makes this unreachable in
+  // practice, but the public path must never crash on bad data.
+  try {
+    const location = buildRedirectUrl(link.url, link, c.env.APP_HOST)
+    return new Response(null, {
+      status: 302,
+      headers: { Location: location, 'X-Robots-Tag': 'noindex' },
+    })
+  } catch (error) {
+    // eslint-disable-next-line no-console -- deliberate fail-soft diagnostic (captured by observability)
+    console.error('bad stored URL for', slug, error)
+    return c.text('Not found', 404)
+  }
+})
+
+// Backstop: nothing on the public redirect path should surface a raw 500 with a
+// stack trace. Log for observability and return a plain 404.
+app.onError((error, c) => {
+  // eslint-disable-next-line no-console -- deliberate fail-soft diagnostic (captured by observability)
+  console.error('redirect worker error:', error)
+  return c.text('Not found', 404)
 })
 
 export { app }

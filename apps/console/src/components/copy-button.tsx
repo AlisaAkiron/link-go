@@ -1,23 +1,35 @@
+import { ActionIcon } from '@mantine/core'
+import { notifications } from '@mantine/notifications'
 import { Check, Copy } from 'lucide-react'
-import { useState } from 'react'
-import { toast } from 'sonner'
-import { Button } from '#/components/ui/button'
+import { useEffect, useRef, useState } from 'react'
 
-export function CopyButton({ value }: { value: string }) {
+export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      aria-label="Copy short URL"
+    <ActionIcon
+      variant="subtle"
+      color="gray"
+      aria-label={`Copy ${label}`}
       onClick={async () => {
-        await navigator.clipboard.writeText(value)
-        setCopied(true)
-        toast.success('Copied')
-        setTimeout(() => setCopied(false), 1500)
+        try {
+          await navigator.clipboard.writeText(value)
+          setCopied(true)
+          notifications.show({ message: `Copied ${label}` })
+          clearTimeout(timer.current)
+          timer.current = setTimeout(() => setCopied(false), 1500)
+        } catch {
+          notifications.show({
+            color: 'red',
+            message: 'Copy failed — clipboard is unavailable in this context',
+          })
+        }
       }}
     >
-      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-    </Button>
+      {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+    </ActionIcon>
   )
 }

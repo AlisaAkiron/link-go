@@ -68,4 +68,37 @@ describe('redirect worker', () => {
     expect(res.status).toBe(301)
     expect(res.headers.get('location')).toBe('/logo.svg')
   })
+
+  it('404s an out-of-charset slug before any binding call', async () => {
+    // A 600-char slug would blow past KV's 512-byte key limit; the guard must
+    // reject it before kv.get is ever called (mock KV wouldn't reproduce the
+    // real throw, so we assert the binding is untouched).
+    const getSpy = vi.fn(async () => null)
+    const e = {
+      APP_HOST: 'alink.moe',
+      link_go_db: {} as unknown as D1Database,
+      LINK_CACHE: { get: getSpy, put: vi.fn(), delete: vi.fn() },
+      ANALYTICS: { writeDataPoint: vi.fn() },
+    } as unknown as Bindings
+    const res = await app.request(`/${'a'.repeat(600)}`, {}, e)
+    expect(res.status).toBe(404)
+    expect(getSpy).not.toHaveBeenCalled()
+  })
+
+  it('404s (never 500) when the slug lookup throws', async () => {
+    const e = {
+      APP_HOST: 'alink.moe',
+      link_go_db: {} as unknown as D1Database,
+      LINK_CACHE: {
+        get: vi.fn(async () => {
+          throw new Error('transient KV/D1 failure')
+        }),
+        put: vi.fn(),
+        delete: vi.fn(),
+      },
+      ANALYTICS: { writeDataPoint: vi.fn() },
+    } as unknown as Bindings
+    const res = await app.request('/boom', {}, e)
+    expect(res.status).toBe(404)
+  })
 })

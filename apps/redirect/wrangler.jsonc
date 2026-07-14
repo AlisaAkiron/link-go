@@ -1,10 +1,11 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "link-go-redirect",
-  "compatibility_date": "2025-09-02",
+  "compatibility_date": "2026-06-16",
   "compatibility_flags": ["nodejs_compat"],
   "main": "src/index.ts",
   "preview_urls": false,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   "routes": [{ "pattern": "alink.moe", "custom_domain": true }],
   "vars": { "APP_HOST": "alink.moe" },
   "d1_databases": [

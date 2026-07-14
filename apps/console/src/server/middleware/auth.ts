@@ -27,6 +27,12 @@ const getIdentity = async (): Promise<Identity | null> => {
   }
 
   const teamDomain = process.env.CF_ACCESS_TEAM_DOMAIN
+  const audience = process.env.CF_ACCESS_AUD
+  // Fail CLOSED: with either value missing, jose would skip the audience check
+  // entirely (any valid team JWT would pass). Never verify against empty config.
+  if (!teamDomain || !audience) {
+    return null
+  }
 
   if (!jwksFor || jwksFor.teamDomain !== teamDomain) {
     jwksFor = {
@@ -38,7 +44,7 @@ const getIdentity = async (): Promise<Identity | null> => {
   try {
     const { payload } = await jwtVerify(token, jwksFor.jwks, {
       issuer: teamDomain, // full team domain incl. https://
-      audience: process.env.CF_ACCESS_AUD, // Application AUD tag
+      audience, // Application AUD tag (guaranteed present above)
       algorithms: ['RS256'],
     })
     return { email: String(payload.email ?? ''), sub: String(payload.sub ?? '') }

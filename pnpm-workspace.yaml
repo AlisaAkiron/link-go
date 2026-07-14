@@ -1,6 +1,25 @@
 packages:
   - 'packages/*'
   - 'apps/*'
+# The react-remove-scroll family (pulled in by Mantine overlays/Modal) imports
+# `tslib` in its published build but omits it from dependencies; inject it so
+# pnpm links tslib next to each and the Vite/rolldown build can resolve it.
+packageExtensions:
+  react-remove-scroll:
+    dependencies:
+      tslib: '^2'
+  react-remove-scroll-bar:
+    dependencies:
+      tslib: '^2'
+  react-style-singleton:
+    dependencies:
+      tslib: '^2'
+  use-callback-ref:
+    dependencies:
+      tslib: '^2'
+  use-sidecar:
+    dependencies:
+      tslib: '^2'
 allowBuilds:
   better-sqlite3: true
   esbuild: true

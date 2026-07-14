@@ -1,4 +1,5 @@
 import {
+  countLinks as coreCount,
   createLink as coreCreate,
   deleteLink as coreDelete,
   invalidate,
@@ -15,7 +16,10 @@ import { accessAuthMiddleware } from '#/server/middleware/auth'
 
 const createInput = z.object({
   slug: z.string().trim().optional(),
-  url: z.string().min(1),
+  // Server functions are directly POST-able, so validate the URL here too — not
+  // only in the form. A non-absolute URL reaching D1 makes new URL() throw on
+  // the redirect hot path (500 for every visitor until the link is fixed).
+  url: z.url('Enter a valid http(s) URL'),
   comment: z.string().trim().optional(),
   expiresAt: z.number().nullable().optional(),
   utm_source: z.string().trim().optional(),
@@ -35,7 +39,14 @@ const listInput = z
 export const listLinks = createServerFn({ method: 'GET' })
   .middleware([accessAuthMiddleware])
   .validator(listInput)
-  .handler(async ({ data }) => coreList(getDb(), data?.page ?? 1, data?.size ?? 20))
+  .handler(async ({ data }) => {
+    const db = getDb()
+    const [links, total] = await Promise.all([
+      coreList(db, data?.page ?? 1, data?.size ?? 20),
+      coreCount(db),
+    ])
+    return { links, total }
+  })
 
 export const getLink = createServerFn({ method: 'GET' })
   .middleware([accessAuthMiddleware])
@@ -49,7 +60,15 @@ export const getLink = createServerFn({ method: 'GET' })
 export const createLink = createServerFn({ method: 'POST' })
   .middleware([accessAuthMiddleware])
   .validator(createInput)
-  .handler(async ({ data }) => coreCreate(getDb(), data))
+  .handler(async ({ data }) => {
+    const row = await coreCreate(getDb(), data)
+    // Purge any negative-cache sentinel: a visitor who probed this slug while it
+    // was still free left a MISS entry that would 404 the new link for up to 60s.
+    if (row) {
+      await invalidate(workerEnv.LINK_CACHE, row.slug)
+    }
+    return row
+  })
 
 export const updateLink = createServerFn({ method: 'POST' })
   .middleware([accessAuthMiddleware])
