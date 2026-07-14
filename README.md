@@ -2,9 +2,9 @@
 
 A Cloudflare Workers URL shortener, built as a pnpm monorepo of two workers sharing one D1 database and KV namespace.
 
-- **Redirect worker** (`alink.moe`) — public `/$slug` redirects (KV cache → D1 fallback), async Analytics Engine click tracking, and a static landing page.
-- **Console worker** (`console.alink.moe`) — Cloudflare Access–protected admin: link CRUD with UTM params, expiry, and enable/disable, plus a click-analytics dashboard.
-- Dark / light / auto theming.
+- **Redirect worker** (`alink.moe`) — public `/$slug` redirects (KV cache → D1 fallback), async Analytics Engine click tracking, and a static landing page. The public path fails soft: invalid slugs, lookup errors, and malformed stored URLs all answer 404 — never 500.
+- **Console worker** (`console.alink.moe`) — Cloudflare Access–protected admin: link CRUD with UTM params, expiry, and enable/disable, plus click analytics — an overview dashboard and a per-link page with a daily clicks chart.
+- Dark / light / auto color scheme (Mantine-native).
 
 ## Architecture
 
@@ -44,9 +44,9 @@ so it needs an API token rather than the `ANALYTICS` binding.
 | ID generation    | `uuidv7` (UUIDv7 text primary keys)                        |
 | JWT verification | `jose` (Cloudflare Access)                                 |
 | Cloudflare       | D1, KV, Analytics Engine, Workers custom domains           |
-| UI               | `@base-ui/react` + shadcn-style components, lucide, sonner |
-| Styling          | Tailwind v4                                                |
-| Tooling          | oxlint / oxfmt, Vitest, Wrangler                           |
+| UI               | Mantine v9 (core / hooks / notifications) + lucide-react   |
+| Styling          | Mantine theme + CSS variables, `postcss-preset-mantine`    |
+| Tooling          | oxlint / oxfmt, Vitest, Wrangler (pinned 4.101.0)          |
 | Runtime          | Node ≥ 26, pnpm workspace                                  |
 
 ## Environment
@@ -176,8 +176,14 @@ pnpm format   # oxfmt
 
 ## Deploy
 
+Pushes to `main` deploy automatically via GitHub Actions
+(`.github/workflows/deploy.yaml`: lint → typecheck → test → build → deploy both
+workers). To deploy by hand:
+
 ```bash
-pnpm deploy   # deploys @link-go/redirect, then @link-go/console
+pnpm run deploy   # deploys @link-go/redirect, then @link-go/console
+                  # NOTE: `run` is required — bare `pnpm deploy` is pnpm's
+                  # built-in deploy subcommand, not this script
 ```
 
 Ensure production config is in place first: `vars` in each `wrangler.jsonc`, the
